@@ -115,12 +115,11 @@ export function AIProviderSection() {
     updateVerificationStatus(provider, 'verifying');
 
     try {
-      const config = AIProviderSettingsManager.getActiveProviderConfig();
-
       // Temporarily switch to the provider being verified
       const originalProvider = AIProviderSettingsManager.getSelectedProvider();
       AIProviderSettingsManager.setSelectedProvider(provider);
 
+      const config = AIProviderSettingsManager.getActiveProviderConfig();
       const providerInstance = await AIProviderFactory.create(config);
       const isValid = await providerInstance.validateConfig();
 
@@ -418,4 +417,4 @@ function CustomProviderSettings({ verificationStatus, onVerify, onVerificationCh
       </div>
     </VStack>
   );
-} 
+}

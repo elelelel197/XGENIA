@@ -54,10 +54,10 @@ export function EditorSettingsPanel() {
               </VStack>
             </Box>
           </CollapsableSection>
-          {/* <AIProviderSection /> */}
           <XMLCreationSection />
         </>
       )}
+      <AIProviderSection />
     </BasePanel>
   );
 }

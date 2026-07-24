@@ -53,11 +53,12 @@ export function CloudServiceCard({
   if (isAlwaysOpen) isDrawerCollapsed = false;
 
   function onDashboardClicked() {
-    // Open Parse Dashboard
+    // Open the matching dashboard for Parse Server or Supabase.
     ParseDashboardServer.instance.openInWindow(environment);
   }
 
   const { name, description } = environment;
+  const isSupabase = environment.isSupabase();
 
   useEffect(() => {
     if (!rootRef?.current || !isAlerting) return;
@@ -65,9 +66,14 @@ export function CloudServiceCard({
   }, [rootRef?.current, isAlerting]);
 
   let errorMessage = '';
-  if (!environment.masterKey) {
+  if (isSupabase && !environment.anonKey) {
+    errorMessage = 'Missing Anon Key';
+  } else if (!isSupabase && !environment.masterKey) {
     errorMessage = 'Missing Master Key';
   }
+
+  const serviceTypeLabel = isSupabase ? 'Supabase' : 'Self hosted';
+  const dashboardTooltip = isSupabase ? 'Open the Supabase Dashboard' : 'Open the Parse Dashboard';
 
   return (
     <div
@@ -87,7 +93,7 @@ export function CloudServiceCard({
         <div className={css['MetaBar']}>
           <div className={classNames([css['TypeDisplay'], isEditorEnvironment && css['is-editor-environment']])}>
             <Icon icon={IconName.CloudCheck} size={IconSize.Small} UNSAFE_style={{ marginRight: 4 }} />
-            {'Self hosted '}
+            {serviceTypeLabel + ' '}
             {errorMessage && <span className={css['ArchivedDisplay']}>({errorMessage})</span>}
             {isEditorEnvironment && <span className={css['UsedInEditorDisplay']}>(Used in editor)</span>}
           </div>
@@ -122,7 +128,7 @@ export function CloudServiceCard({
 
           {isEditorEnvironment && (
             <Tooltip
-              content="Open the Parse Dashboard"
+              content={dashboardTooltip}
               fineType={[
                 `In Window: ${Keybindings.CLOUD_SERVICE_OPEN_DASHBOARD.label}`,
                 `In Browser: ${Keybindings.CLOUD_SERVICE_OPEN_DASHBOARD_BROWSER.label}`

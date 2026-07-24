@@ -21,7 +21,6 @@ export class TitleBar {
       if (!_this.warningsComponent) return;
 
       _this.getWarningsAmount(_this.warningsComponent);
-      _this.allWarnings = _this.getAllWarnings();
     });
   }
 
@@ -37,6 +36,7 @@ export class TitleBar {
     );
 
     this.warningsAmount = warnings;
+    this.allWarnings = this.getAllWarnings();
   }
 
   getWarningsForComponent(component?: TSFixme) {

@@ -4,8 +4,30 @@ import express from 'express';
 import ParseDashboard from '@xgenia/xgenia-parse-dashboard';
 
 import { Environment } from '@xgenia-models/CloudServices';
+import { ToastLayer } from '../views/ToastLayer/ToastLayer';
 
 const { BrowserWindow } = require('@electron/remote');
+
+function getSupabaseDashboardUrl(environment: Environment) {
+  const projectUrl = environment.supabaseUrl || environment.url;
+
+  if (!projectUrl) {
+    return 'https://supabase.com/dashboard/projects';
+  }
+
+  try {
+    const hostname = new URL(projectUrl).hostname;
+    const projectRef = hostname.split('.')[0];
+
+    if (projectRef) {
+      return `https://supabase.com/dashboard/project/${projectRef}`;
+    }
+  } catch (error) {
+    console.warn('[ParseDashboardServer] Could not parse Supabase project URL:', projectUrl, error);
+  }
+
+  return 'https://supabase.com/dashboard/projects';
+}
 
 export default class ParseDashboardServer {
   public static instance = new ParseDashboardServer();
@@ -21,6 +43,15 @@ export default class ParseDashboardServer {
    * @param environment The environment we want to open with.
    */
   openInBrowser(environment: Environment) {
+    if (environment.isSupabase()) {
+      electron.shell.openExternal(getSupabaseDashboardUrl(environment));
+      return;
+    }
+
+    if (!this.canOpenParseDashboard(environment)) {
+      return;
+    }
+
     this.start(environment, (port) => {
       electron.shell.openExternal(`http://localhost:${port}`);
     });
@@ -32,22 +63,37 @@ export default class ParseDashboardServer {
    * @param environment The environment we want to open with.
    */
   openInWindow(environment: Environment) {
+    if (environment.isSupabase()) {
+      electron.shell.openExternal(getSupabaseDashboardUrl(environment));
+      return;
+    }
+
+    if (!this.canOpenParseDashboard(environment)) {
+      return;
+    }
+
     this.start(environment, (port) => {
-      if (this.browserWin) {
-        this.browserWin.focus();
-      } else {
-        this.browserWin = new BrowserWindow({
-          width: 1280,
-          height: 600,
-          center: true,
-          title: 'Cloud Services Dashboard'
-        });
+      try {
+        if (this.browserWin) {
+          this.browserWin.focus();
+        } else {
+          this.browserWin = new BrowserWindow({
+            width: 1280,
+            height: 600,
+            center: true,
+            title: 'Cloud Services Dashboard'
+          });
 
-        this.browserWin.on('close', () => {
-          this.browserWin = undefined;
-        });
+          this.browserWin.on('close', () => {
+            this.browserWin = undefined;
+          });
 
-        this.browserWin.loadURL(`http://localhost:${port}`);
+          this.browserWin.loadURL(`http://localhost:${port}`);
+        }
+      } catch (error) {
+        console.warn('[ParseDashboardServer] Could not open dashboard window, opening browser instead:', error);
+        ToastLayer.showError('Could not open the dashboard window. Opening it in your browser instead.', 6000);
+        electron.shell.openExternal(`http://localhost:${port}`);
       }
     });
   }
@@ -64,6 +110,25 @@ export default class ParseDashboardServer {
       this.httpServer.close();
       this.httpServer = undefined;
     }
+  }
+
+  private canOpenParseDashboard(environment: Environment) {
+    if (!environment.url) {
+      ToastLayer.showError('Add a Parse Server endpoint before opening the dashboard.', 6000);
+      return false;
+    }
+
+    if (!environment.appId) {
+      ToastLayer.showError('Add a Parse Server Application ID before opening the dashboard.', 6000);
+      return false;
+    }
+
+    if (!environment.masterKey) {
+      ToastLayer.showError('Add the Parse Server Master Key before opening the dashboard.', 6000);
+      return false;
+    }
+
+    return true;
   }
 
   private start(environment: Environment, cb: (port: number) => void) {

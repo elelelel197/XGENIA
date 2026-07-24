@@ -19,13 +19,13 @@ interface WarningItem {
   ref: {
     node?: TSFixme;
     component?: ComponentModel;
-    connection: {
+    connection?: {
       fromId: string;
       fromProperty: string;
       toId: string;
       toProperty: string;
     };
-    key: string;
+    key?: string;
   };
   warning: {
     level: 'error' | 'warning';
@@ -91,7 +91,7 @@ function isMergeConflictWarning(warning: WarningItem) {
 export function returnWarningItems(warnings: WarningItem[], nodeGraphContext: NodeGraphEditor): MenuDialogItem[] {
   if (!warnings.length) return [];
 
-  const existingWarnings = warnings.filter((warning) => Boolean(warning.ref.component));
+  const existingWarnings = warnings.filter((warning) => Boolean(warning?.warning));
 
   if (!existingWarnings.length) return [];
 
@@ -101,12 +101,12 @@ export function returnWarningItems(warnings: WarningItem[], nodeGraphContext: No
   const sortedWarnings = mergeConflictWarnings.concat(otherWarnings);
 
   return insertDividerBetweenAllItems(
-    sortedWarnings.map((warning) => {
+    sortedWarnings.map((warning, index) => {
       function endSlot() {
         const componentName = warning.ref.component?.name.replace('/#__cloud__', '');
-        const isCloudComponent = isComponentModel_CloudRuntime(warning.ref.component);
+        const isCloudComponent = warning.ref.component && isComponentModel_CloudRuntime(warning.ref.component);
 
-        if (isMergeConflictWarning(warning)) {
+        if (isMergeConflictWarning(warning) && warning.ref.component && warning.ref.node) {
           return (
             <VStack>
               <Text hasBottomSpacing>
@@ -119,7 +119,14 @@ export function returnWarningItems(warnings: WarningItem[], nodeGraphContext: No
               <MergeConflict warning={warning} />
             </VStack>
           );
-        } else if (warning?.ref?.node) {
+        } else if (isMergeConflictWarning(warning)) {
+          return (
+            <VStack>
+              <Text hasBottomSpacing>{componentName ? `In component ${componentName}` : 'Project-wide warning'}</Text>
+              <MergeConflict warning={warning} />
+            </VStack>
+          );
+        } else if (warning?.ref?.component && warning?.ref?.node) {
           return (
             <Text>
               At node{' '}
@@ -129,7 +136,7 @@ export function returnWarningItems(warnings: WarningItem[], nodeGraphContext: No
               in {isCloudComponent && 'cloud function '}component {componentName}
             </Text>
           );
-        } else if (warning?.ref?.component) {
+        } else if (warning?.ref?.component && warning?.ref?.connection) {
           const sourceNode = warning.ref.component.graph.findNodeWithId(warning.ref.connection.fromId);
           const targetNode = warning.ref.component.graph.findNodeWithId(warning.ref.connection.toId);
           const sourcePort = sourceNode?.getPort(warning.ref.connection.fromProperty);
@@ -149,7 +156,11 @@ export function returnWarningItems(warnings: WarningItem[], nodeGraphContext: No
               in {isCloudComponent && 'cloud function '}component {componentName}
             </Text>
           );
+        } else if (warning?.ref?.component) {
+          return <Text>In {isCloudComponent && 'cloud function '}component {componentName}</Text>;
         }
+
+        return <Text>Project-wide warning</Text>;
       }
 
       const message = warning.warning.message;
@@ -166,18 +177,22 @@ export function returnWarningItems(warnings: WarningItem[], nodeGraphContext: No
         label: <span dangerouslySetInnerHTML={{ __html: label }} />,
         key:
           // long key, just to be sure
-          warning.ref.component?.id +
+          (warning.ref.component?.id || warning.ref.component?.name || 'project') +
           warning.warning.message +
+          (warning.ref.key || '') +
           warning?.ref?.connection?.fromProperty +
           warning?.ref?.connection?.toProperty +
-          warning?.ref?.node?.id,
+          warning?.ref?.node?.id +
+          index,
         isDangerous: true,
         endSlot: endSlot(),
-        onClick: () =>
-          nodeGraphContext.switchToComponent(warning.ref.component, {
-            node: warning?.ref?.node || undefined,
-            pushHistory: true
-          })
+        onClick: warning.ref.component
+          ? () =>
+              nodeGraphContext.switchToComponent(warning.ref.component, {
+                node: warning?.ref?.node || undefined,
+                pushHistory: true
+              })
+          : undefined
       };
     })
   );

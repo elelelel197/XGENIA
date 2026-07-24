@@ -5,7 +5,7 @@ import JSONStorage from '../../../shared/utils/jsonstorage';
 import FileSystem from '../utils/filesystem';
 import { guid } from '../utils/utils';
 import LessonModel from './lessonmodel';
-import { projectFromDirectory, unzipIntoDirectory } from './projectmodel.editor';
+import { findProjectDirectory, projectFromDirectory, unzipIntoDirectory } from './projectmodel.editor';
 
 export class LessonsProjectsModel extends Model {
   lessonProgress = {};
@@ -42,44 +42,52 @@ export class LessonsProjectsModel extends Model {
       FileSystem.instance.isDirectoryEmpty(path, (isEmpty) => {
         if (isEmpty) this._cloneLessonIntoDirectory(lesson, path, fn);
         else {
-          if (isEmpty) {
-            console.log('[LessonsProjectModel] Directory is empty, creating new lesson project');
-            this._cloneLessonIntoDirectory(lesson, path, fn);
-          } else {
-            console.log('[LessonsProjectModel] Directory exists, loading existing project');
-            // Lesson is started
-            projectFromDirectory(path, (project) => {
-              if (!project) {
-                console.log('[LessonsProjectModel] Failed to load project from directory');
-                return;
-              }
-              
-              console.log('[LessonsProjectModel] Project loaded from directory, checking lesson property');
-              console.log('[LessonsProjectModel] Project has lesson property:', !!project.lesson);
-              
-              // Ensure the lesson property is set even when loading from existing directory
-              if (!project.lesson) {
-                console.log('[LessonsProjectModel] Adding lesson property to existing project');
-                const baseURL = lesson.url.split('/').slice(0, -1).join('/') + '/';
-                project.lesson = new LessonModel({
-                  baseURL: baseURL,
-                  index: 0,
-                  url: 'lesson.html',
-                  name: lesson.name
-                });
-                console.log('[LessonsProjectModel] Lesson model added to project:', project.lesson);
-              } else {
-                console.log('[LessonsProjectModel] Project already has lesson property');
-              }
-              
-              project.id = guid();
-              this._trackLessonProgress(project, lesson.name);
-              console.log('[LessonsProjectModel] Final project lesson property:', !!project.lesson);
-              fn(project);
-            });
-          }
+          this._loadExistingLessonProject(lesson, path, fn);
         }
       });
+    });
+  }
+
+  async _loadExistingLessonProject(lesson, path, fn) {
+    console.log('[LessonsProjectModel] Directory exists, loading existing project');
+
+    const projectDir = await findProjectDirectory(path);
+    if (!projectDir) {
+      console.log('[LessonsProjectModel] Failed to locate project.json in lesson directory');
+      fn();
+      return;
+    }
+
+    // Lesson is started
+    projectFromDirectory(projectDir, (project) => {
+      if (!project) {
+        console.log('[LessonsProjectModel] Failed to load project from directory');
+        fn();
+        return;
+      }
+
+      console.log('[LessonsProjectModel] Project loaded from directory, checking lesson property');
+      console.log('[LessonsProjectModel] Project has lesson property:', !!project.lesson);
+
+      // Ensure the lesson property is set even when loading from existing directory
+      if (!project.lesson) {
+        console.log('[LessonsProjectModel] Adding lesson property to existing project');
+        const baseURL = lesson.url.split('/').slice(0, -1).join('/') + '/';
+        project.lesson = new LessonModel({
+          baseURL: baseURL,
+          index: 0,
+          url: 'lesson.html',
+          name: lesson.name
+        });
+        console.log('[LessonsProjectModel] Lesson model added to project:', project.lesson);
+      } else {
+        console.log('[LessonsProjectModel] Project already has lesson property');
+      }
+
+      project.id = guid();
+      this._trackLessonProgress(project, lesson.name);
+      console.log('[LessonsProjectModel] Final project lesson property:', !!project.lesson);
+      fn(project);
     });
   }
 
@@ -87,11 +95,20 @@ export class LessonsProjectsModel extends Model {
     const lesson = project.getLessonModel();
     if (lesson) {
       lesson.on('instructionsChanged', () => {
-        this.lessonProgress[name] = { index: lesson.index, end: lesson.numberOfLessons };
-        JSONStorage.set('lessonProgress', { lessonProgress: this.lessonProgress });
-        this.notifyListeners('lessonProgressChanged');
+        this.setLessonProgress(name, lesson.index, lesson.numberOfLessons);
       });
     }
+  }
+
+  setLessonProgress(name, index, end) {
+    this.lessonProgress[name] = { index, end };
+    JSONStorage.set('lessonProgress', { lessonProgress: this.lessonProgress });
+    this.notifyListeners('lessonProgressChanged');
+  }
+
+  resetLessonProgress(lesson) {
+    const existingProgress = this.getLessonProjectProgress(lesson.name);
+    this.setLessonProgress(lesson.name, 0, existingProgress?.end || lesson.numberOfLessons || 0);
   }
 
   _cloneLessonIntoDirectory(lesson, dirEntry, callback) {
@@ -128,6 +145,7 @@ export class LessonsProjectsModel extends Model {
   }
 
   restartLessonProject(lesson, fn, progress) {
+    this.resetLessonProgress(lesson);
     this.loadLessonProject(lesson, fn, progress, { restart: true });
   }
 

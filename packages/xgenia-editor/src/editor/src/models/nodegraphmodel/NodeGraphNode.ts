@@ -208,25 +208,9 @@ export class NodeGraphNode extends Model {
           if (typeof (this._type as ComponentModel).canBeChild === 'undefined') {
             (this._type as ComponentModel).canBeChild = true;
 
-            // List of special node types
-            if (
-              this._type.name === 'Router' ||
-              this._type.name === 'Project Root' ||
-              this._type.name === 'Hero' ||
-              this._type.name === 'Image' ||
-              this._type.name === 'Group' ||
-              this._type.name === 'Title' ||
-              this._type.name === 'Category' ||
-              this._type.name === 'Date' ||
-              this._type.name === 'Description' ||
-              this._type.name === 'Buttons' ||
-              this._type.name === 'Page Container' ||
-              this._type.name === 'Text' ||
-              this._type.name === 'Horizontal Group' ||
-              this._type.name === 'net.xgenia.visual.icon' ||
-              this._type.name === 'net.xgenia.controls.button' ||
-              this._type.name === 'Page'
-            ) {
+            // Project Root is the only type that is always top-level. Visual
+            // types such as Group, Text and Image must remain valid children.
+            if (this._type.name === 'Project Root') {
               (this._type as ComponentModel).canBeChild = false;
             }
           }
@@ -239,24 +223,7 @@ export class NodeGraphNode extends Model {
           if (typeof (this._type as BasicNodeType).canBeChild === 'undefined') {
             (this._type as BasicNodeType).canBeChild = true;
 
-            if (
-              this._type.name === 'Router' ||
-              this._type.name === 'Project Root' ||
-              this._type.name === 'Hero' ||
-              this._type.name === 'Image' ||
-              this._type.name === 'Group' ||
-              this._type.name === 'Title' ||
-              this._type.name === 'Category' ||
-              this._type.name === 'Date' ||
-              this._type.name === 'Description' ||
-              this._type.name === 'Buttons' ||
-              this._type.name === 'Page Container' ||
-              this._type.name === 'Text' ||
-              this._type.name === 'Horizontal Group' ||
-              this._type.name === 'net.xgenia.visual.icon' ||
-              this._type.name === 'net.xgenia.controls.button' ||
-              this._type.name === 'Page'
-            ) {
+            if (this._type.name === 'Project Root') {
               (this._type as BasicNodeType).canBeChild = false;
             }
           }
@@ -675,12 +642,14 @@ export class NodeGraphNode extends Model {
   }
 
   canAcceptChildren(models: NodeGraphNode[]) {
-    if (!this.type.allowChildrenWithCategory) return false;
+    if (this.type.allowChildren === false || !this.type.allowChildrenWithCategory) return false;
     for (const i in models) {
       const m = models[i];
 
       if (
-        (!m.type.allowAsChild && !m.type.category) ||
+        m.type.canBeChild === false ||
+        (!m.type.allowAsChild && m.type.canBeChild !== true) ||
+        !m.type.category ||
         this.type.allowChildrenWithCategory.indexOf(m.type.category) === -1
       )
         return false;

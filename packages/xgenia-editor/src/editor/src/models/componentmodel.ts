@@ -306,6 +306,7 @@ export class ComponentModel extends Model {
     // Parents can only contain child nodes
     if (args.parent && args.type) {
       if (
+        args.parent.type.allowChildren === false ||
         !args.parent.type.allowChildrenWithCategory ||
         !args.type.category ||
         args.parent.type.allowChildrenWithCategory.indexOf(args.type.category) === -1
@@ -313,7 +314,7 @@ export class ComponentModel extends Model {
         return { creatable: false, message: 'This node cannot be a child of the selected node.' };
       }
 
-      if (!args.type.allowAsChild) {
+      if (args.type.canBeChild === false || (!args.type.allowAsChild && args.type.canBeChild !== true)) {
         return { creatable: false, message: 'This node cannot be a child.' };
       }
     }

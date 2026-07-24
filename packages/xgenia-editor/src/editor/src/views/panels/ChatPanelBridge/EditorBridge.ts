@@ -299,6 +299,7 @@ export class EditorBridge {
                             prompt: pendingPrompt.prompt,
                             images: pendingPrompt.images || [],
                             selectedModel: pendingPrompt.selectedModel,
+                            completionCommand: 'ai.complete',
                         });
                         console.log('[EditorBridge] Pushed initialPrompt event to ChatPanel');
                     }, 1000);
@@ -1410,6 +1411,19 @@ export class EditorBridge {
             } catch {
                 // Silently fail
             }
+        });
+
+        // Execute LLM requests inside the editor so API keys are never exposed to
+        // the remotely hosted chat iframe. The plugin receives only the response.
+        h('ai.complete', async ([request]: [any]) => {
+            if (!request || !Array.isArray(request.messages) || request.messages.length === 0) {
+                throw new Error('ai.complete requires a non-empty messages array.');
+            }
+            const { AIProviderSettingsManager } = require('@xgenia-ai/ChatPanel/AIProviderSettings');
+            const { AIProviderFactory } = require('@xgenia-ai/ChatPanel/AIProviderInterface');
+            const config = AIProviderSettingsManager.getActiveProviderConfig();
+            const provider = await AIProviderFactory.create(config);
+            return provider.complete(request);
         });
 
         // --- Auth commands (for AI proxy mode) ---

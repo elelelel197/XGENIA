@@ -54,6 +54,7 @@ export class ProjectsView extends View {
   private userProfile: any = null;
   private currentUser: any = null;
   private authSubscription: any = null;
+  private aiWizardRoot: any = null;
 
   constructor({ from }: { from: string }) {
     super();
@@ -202,6 +203,11 @@ export class ProjectsView extends View {
     if (this.authSubscription) {
       this.authSubscription.unsubscribe();
       this.authSubscription = null;
+    }
+
+    if (this.aiWizardRoot) {
+      this.aiWizardRoot.unmount();
+      this.aiWizardRoot = null;
     }
   }
 
@@ -434,57 +440,47 @@ export class ProjectsView extends View {
     });
   }
 
+  openLessonProject(lesson, restart = false) {
+    const _this = this;
+    const activityId = restart ? 'restart-lesson' : 'starting-lesson';
+    const activityText = restart ? 'Restarting lesson' : 'Starting lesson';
+
+    ToastLayer.showActivity(activityText, activityId);
+
+    const onProjectLoaded = function (project) {
+      ToastLayer.hideActivity(activityId);
+
+      if (!project || project.result === 'failure') {
+        ToastLayer.showError(restart ? 'Could not restart lesson' : "Couldn't load project.");
+        return;
+      }
+
+      _this.notifyListeners('projectLoaded', project);
+    };
+
+    const onProgress = function (progress) {
+      ToastLayer.showProgress(activityText, (progress.progress / progress.total) * 100, activityId);
+    };
+
+    if (restart) {
+      this.lessonProjectsModel.restartLessonProject(lesson, onProjectLoaded, onProgress);
+    } else {
+      this.lessonProjectsModel.loadLessonProject(lesson, onProjectLoaded, onProgress);
+    }
+  }
+
   // Start or resume a lesson
   onLessonItemClicked(scope) {
-    const _this = this;
-    const activityId = 'starting-lesson';
-
-    ToastLayer.showActivity('Starting lesson', activityId);
-
-    this.lessonProjectsModel.loadLessonProject(
-      scope.template,
-      function (project) {
-        ToastLayer.hideActivity(activityId);
-
-        if (!project) {
-          ToastLayer.showError("Couldn't load project.");
-          return;
-        }
-
-        _this.notifyListeners('projectLoaded', project);
-      },
-      function (progress) {
-        ToastLayer.showProgress('Starting lesson', (progress.progress / progress.total) * 100, activityId);
-      }
-    );
+    this.openLessonProject(scope.template, !!scope.restartOnOpen);
   }
   // Restart a lesson
   onRestartLessonItemClicked(scope, el, evt) {
-    const _this = this;
-    const activityId = 'restart-lesson';
-
-    ToastLayer.showActivity('Restarting lesson', activityId);
-
-    this.lessonProjectsModel.restartLessonProject(
-      scope.template,
-      function (project) {
-        ToastLayer.hideActivity(activityId);
-
-        if (!project || project.result === 'failure') {
-          ToastLayer.showError('Could not restart lesson');
-          return;
-        }
-
-        _this.notifyListeners('projectLoaded', project);
-      },
-      function (progress) {
-        ToastLayer.showProgress('Restarting lesson', (progress.progress / progress.total) * 100, activityId);
-      }
-    );
+    this.openLessonProject(scope.template, true);
 
     evt.stopPropagation();
     evt.preventDefault();
   }
+
   renderProjectItemsPane() {
     const localProjects = this.projectsModel.getProjects();
 
@@ -735,12 +731,13 @@ export class ProjectsView extends View {
       if (state.name === 'in-progress') {
         buttonText = 'Continue lesson';
       } else if (state.name === 'completed') {
-        buttonText = 'Open lesson';
+        buttonText = 'Learn again';
       }
 
       const el = this.bindView(this.cloneTemplate('tutorial-lesson-item'), {
         template: lesson,
-        showRestart: state.progressPercent > 0,
+        showRestart: state.progressPercent > 0 && state.name !== 'completed',
+        restartOnOpen: state.name === 'completed',
         buttonText,
         completionText: state.progressPercent + '%',
         completed: state.name === 'completed',
@@ -942,19 +939,36 @@ export class ProjectsView extends View {
       return;
     }
 
+    if (this.aiWizardRoot) {
+      this.aiWizardRoot.unmount();
+      this.aiWizardRoot = null;
+    }
+
+    wizardRoot.innerHTML = '';
+
     // Show the wizard container
     wizardRoot.style.display = 'block';
 
     try {
       const React = (await import('react')).default;
       const { createRoot } = await import('react-dom/client');
-      const { AIWizard } = await import('@xgenia-ai/ChatPanel/AIWizard');
+      const wizardModule: any = await import('@xgenia-ai/ChatPanel/AIWizard');
+      const AIWizard = wizardModule.AIWizard || wizardModule.default;
+
+      if (!AIWizard) {
+        throw new Error('AIWizard export was not found');
+      }
 
       const root = createRoot(wizardRoot);
+      this.aiWizardRoot = root;
 
       const unmount = () => {
         root.unmount();
+        if (this.aiWizardRoot === root) {
+          this.aiWizardRoot = null;
+        }
         wizardRoot.style.display = 'none';
+        wizardRoot.innerHTML = '';
       };
 
       root.render(
@@ -1027,7 +1041,9 @@ export class ProjectsView extends View {
       );
     } catch (err: any) {
       console.error('[ProjectsView] Failed to mount AI Wizard:', err);
+      ToastLayer.showError('Could not open AI project setup.');
       wizardRoot.style.display = 'none';
+      wizardRoot.innerHTML = '';
     }
   }
 

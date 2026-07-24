@@ -92,6 +92,36 @@ export function projectFromDirectory(projectdir: string, callback: (project?: Pr
   });
 }
 
+export async function findProjectDirectory(dirEntry: string): Promise<string | undefined> {
+  if (filesystem.exists(filesystem.join(dirEntry, 'project.json'))) {
+    return dirEntry;
+  }
+
+  let entries;
+  try {
+    entries = await filesystem.listDirectory(dirEntry);
+  } catch (error: any) {
+    console.warn('[findProjectDirectory] Failed to list directory:', dirEntry, error);
+    return undefined;
+  }
+
+  const projectDirs = entries
+    .filter((entry) => entry.isDirectory)
+    .map((entry) => entry.fullPath)
+    .filter((entryPath) => filesystem.exists(filesystem.join(entryPath, 'project.json')));
+
+  if (projectDirs.length === 1) {
+    console.log('[findProjectDirectory] Found nested project directory:', projectDirs[0]);
+    return projectDirs[0];
+  }
+
+  if (projectDirs.length > 1) {
+    console.warn('[findProjectDirectory] Found multiple nested project directories:', projectDirs);
+  }
+
+  return undefined;
+}
+
 // Extracts a zip into a directory and returns the project in a callback
 // TODO: Replace partly with Filesystem.instance.unzipIntoDirectory
 export async function unzipIntoDirectory(
@@ -124,17 +154,27 @@ export async function unzipIntoDirectory(
     return;
   }
 
+  const projectDir = await findProjectDirectory(dirEntry);
+
   if (args && args.skipLoad) {
     // Skip loading the project?
     callback({
       result: 'success',
-      dirEntry: dirEntry
+      dirEntry: projectDir || dirEntry
+    });
+    return;
+  }
+
+  if (!projectDir) {
+    callback({
+      result: 'failure',
+      message: 'Failed to load project'
     });
     return;
   }
 
   // Project extracted successfully, load it
-  projectFromDirectory(dirEntry, function (project) {
+  projectFromDirectory(projectDir, function (project) {
     if (!project) {
       callback({
         result: 'failure',
