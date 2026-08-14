@@ -1,7 +1,5 @@
-/**
- * Dummy pro-nodes module for when pro-nodes are not available
- * This prevents webpack build failures when pro-nodes aren't present
- */
+'use strict';
 
-// Export a dummy module that will throw when accessed
-module.exports = null;
+// Open-source slot compatibility module used when the private package is unavailable.
+module.exports = require('./local-pro-nodes');
+

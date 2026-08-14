@@ -1,5 +1,6 @@
-import { ITemplateProvider, TemplateItem, TemplateListFilter } from './template';
 import { platform, filesystem } from '@xgenia/platform';
+
+import { ITemplateProvider, TemplateItem, TemplateListFilter } from './template';
 
 export interface TemplateDownloadOptions {
   templateUrl: string;
@@ -49,17 +50,36 @@ export class TemplateRegistry {
     const templateName = templateUrl.replace(/[:\/?=]/g, '-');
     const templatePath = templateDir + '/' + templateName;
     const templateZipPath = templatePath + '-unzipped';
+    const cachedProjectPath = filesystem.join(templateZipPath, 'project.json');
 
-    if (!filesystem.exists(templateZipPath)) {
-      // Make sure we have the template folder
+    if (!filesystem.exists(templateZipPath) || !filesystem.exists(cachedProjectPath)) {
+      // An interrupted extraction can leave an empty directory behind. Do not
+      // accept a template cache unless it contains the project entry point.
+      if (filesystem.exists(templateZipPath)) {
+        filesystem.removeDirRecursive(templateZipPath);
+      }
+
       await filesystem.makeDirectory(templateDir);
 
-      // Download the template
-      await this.downloadViaProvider(templateUrl, templatePath);
+      // Keep a completed archive so an incomplete extraction can be retried
+      // without downloading the same template again.
+      if (!filesystem.exists(templatePath)) {
+        await this.downloadViaProvider(templateUrl, templatePath);
+      }
 
-      // Unzip
-      await filesystem.makeDirectory(templateZipPath);
-      await filesystem.unzipUrl(templatePath, templateZipPath);
+      try {
+        await filesystem.makeDirectory(templateZipPath);
+        await filesystem.unzipUrl(templatePath, templateZipPath);
+
+        if (!filesystem.exists(cachedProjectPath)) {
+          throw new Error(`Template archive does not contain project.json: '${templateUrl}'`);
+        }
+      } catch (error) {
+        if (filesystem.exists(templateZipPath)) {
+          filesystem.removeDirRecursive(templateZipPath);
+        }
+        throw error;
+      }
     }
 
     return templateZipPath;

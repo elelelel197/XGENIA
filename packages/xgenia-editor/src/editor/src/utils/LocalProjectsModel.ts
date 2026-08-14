@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { GitStore } from '@xgenia-store/GitStore';
 import { isEqual } from 'underscore';
+import { getTopLevelWorkingDirectory } from '@xgenia/git/src/core/open';
 import {
   // RequestGitAccountFuncReturn,
   setRequestGitAccount
@@ -15,7 +16,6 @@ import { projectFromDirectory, unzipIntoDirectory } from '../models/projectmodel
 import FileSystem from './filesystem';
 import { tracker } from './tracker';
 import { guid } from './utils';
-import { getTopLevelWorkingDirectory } from '@xgenia/git/src/core/open';
 
 // Simple localStorage-based store for WEB_MODE (mimics electron-store interface)
 class WebStore {
@@ -27,7 +27,9 @@ class WebStore {
     try {
       const raw = localStorage.getItem(`${this.storeName}:${key}`);
       return raw ? JSON.parse(raw) : undefined;
-    } catch { return undefined; }
+    } catch {
+      return undefined;
+    }
   }
   set(key: string, value: any): void {
     try {
@@ -234,46 +236,51 @@ export class LocalProjectsModel extends Model {
     const projectTemplate = options?.projectTemplate;
 
     if (projectTemplate) {
-      const templatePath = await templateRegistry.download({ templateUrl: projectTemplate });
+      try {
+        const templatePath = await templateRegistry.download({ templateUrl: projectTemplate });
 
-      // Copy unzipped project template
-      if (process.env.WEB_MODE) {
-        await filesystem.copyFolder(templatePath, dirEntry);
-      } else {
-        FileSystem.instance.copyRecursiveSync(templatePath, dirEntry, {
-          filter(src) {
-            //ignore all files in .git/
-            return !src.includes(path.sep + '.git' + path.sep);
-          }
-        });
-      }
-
-      // Project extracted successfully, load it
-      projectFromDirectory(
-        dirEntry,
-        (project) => {
-          if (!project) {
-            fn();
-            return;
-          }
-
-          project.name = name; //update the name from the template
-
-          // Store the project, this will make it a unique project by
-          // forcing it to generate a project id
-          this._addProject(project);
-          project.toDirectory(project._retainedProjectDirectory, (res) => {
-            if (res.result === 'success') {
-              fn(project);
-            } else {
-              fn();
+        // Copy unzipped project template
+        if (process.env.WEB_MODE) {
+          await filesystem.copyFolder(templatePath, dirEntry);
+        } else {
+          FileSystem.instance.copyRecursiveSync(templatePath, dirEntry, {
+            filter(src) {
+              //ignore all files in .git/
+              return !src.includes(path.sep + '.git' + path.sep);
             }
           });
-        },
-        { showUpgradeModal: false } // Upgrades happen automatically in background
-      );
+        }
+
+        // Project extracted successfully, load it
+        projectFromDirectory(
+          dirEntry,
+          (project) => {
+            if (!project) {
+              fn();
+              return;
+            }
+
+            project.name = name; //update the name from the template
+
+            // Store the project, this will make it a unique project by
+            // forcing it to generate a project id
+            this._addProject(project);
+            project.toDirectory(project._retainedProjectDirectory, (res) => {
+              if (res.result === 'success') {
+                fn(project);
+              } else {
+                fn();
+              }
+            });
+          },
+          { showUpgradeModal: false } // Upgrades happen automatically in background
+        );
+      } catch (error) {
+        console.error('[LocalProjectsModel] Failed to create project from template:', error);
+        fn();
+      }
     } else {
-      // No template — write a minimal project.json, then load via projectFromDirectory
+      // No template ??write a minimal project.json, then load via projectFromDirectory
       const minimalProject = {
         name,
         version: '4',
@@ -344,8 +351,8 @@ export class LocalProjectsModel extends Model {
   /**
    * Check if this project is in a git repository.
    *
-   * @param project 
-   * @returns 
+   * @param project
+   * @returns
    */
   async isGitProject(project: ProjectModel): Promise<boolean> {
     const gitPath = await getTopLevelWorkingDirectory(project._retainedProjectDirectory);
